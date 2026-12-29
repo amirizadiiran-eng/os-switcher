@@ -1,0 +1,119 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="OS Switcher">
+<title>OS Switcher</title><style>
+:root{color-scheme:dark;--bg:#09090d;--card:#16161f;--line:#2b2b3b;--text:#f2f2f7;--dim:#a3a3b8;--blue:#4c8dff;--purple:#9b6bff;--green:#3ccf78;--amber:#f2b84b}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(900px 500px at 50% -100px,#1d1840,var(--bg)) fixed;color:var(--text);font:16px/1.55 "Segoe UI Variable",-apple-system,system-ui,sans-serif}
+main{max-width:860px;margin:auto;padding:calc(24px + env(safe-area-inset-top)) 16px 60px}
+h1{margin:0;font-size:2.4rem;letter-spacing:-.02em;background:linear-gradient(90deg,var(--blue),var(--purple));-webkit-background-clip:text;color:transparent}
+.steps{display:flex;gap:6px;margin:18px 0}.steps span{flex:1;border-top:4px solid var(--line);padding-top:6px;color:var(--dim);font-size:.85rem;transition:.4s}.steps .on{border-color:var(--purple);color:var(--text)}
+.stage{animation:in .5s ease both}@keyframes in{from{opacity:0;transform:translateY(16px)}}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin:10px 0;animation:in .45s ease both;overflow-wrap:anywhere}
+button{font:inherit;color:var(--text);border:0;border-radius:12px;padding:11px 18px;cursor:pointer;background:linear-gradient(100deg,#2f6fe0,#7c4ae0);transition:.2s}
+button:hover:enabled{transform:translateY(-2px);box-shadow:0 8px 24px #6b4ae055}button:disabled{opacity:.4;cursor:default}
+.pick{background:var(--card);border:1px solid var(--line);text-align:left;padding:26px;font-size:1.3rem}.pick small{display:block;color:var(--dim);font-size:.9rem}
+.plug{display:flex;align-items:center;justify-content:center;margin:26px 0;font-size:3rem}.cable{width:160px;height:4px;margin:0 8px;background:linear-gradient(90deg,transparent,var(--blue),var(--purple),transparent) 0/80px;animation:flow 1s linear infinite}@keyframes flow{to{background-position:80px}}
+.bar{height:8px;background:var(--line);border-radius:8px;margin:10px 0;overflow:hidden}.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--purple));transition:width .6s}
+.dim{color:var(--dim)}.ok{border-left:5px solid var(--green)}.warn{border-left:5px solid var(--amber)}a{color:var(--blue)}li{margin:8px 0}label{display:block;margin:10px 0}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body><main>
+<h1>OS Switcher</h1><p class="dim">Connect your phone by USB, get the right file, install it safely.</p>
+<div class="steps"><span>1 Choose</span><span>2 Connect</span><span>3 Download</span><span>4 Install</span></div>
+<div id="view"></div>
+</main><script>
+const key=new URLSearchParams(location.search).get('k')||'',view=document.getElementById('view');
+let os='',dev=null,run=0,listRun=0,busy=0,seen=null,pending=false,site=null;
+function el(tag,text,cls){const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e}
+function btn(text,fn,cls){const b=el('button',text,cls);b.onclick=fn;return b}
+function link(text,url){const a=el('a',text);a.href=url;a.target='_blank';a.rel='noopener';return a}
+function stage(n){const s=el('div','','stage');view.replaceChildren(s);document.querySelectorAll('.steps span').forEach((x,i)=>x.classList.toggle('on',i<n));scrollTo(0,0);return s}
+async function api(path,params={}){const r=await fetch('/api/'+path+'?'+new URLSearchParams({...params,k:key}));const d=await r.json();if(d.error&&!d.state)throw Error(d.error);return d}
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+function home(){
+  run++;dev=null;const s=stage(1),g=el('div','','grid');s.append(el('h2','What phone do you have?'),g);
+  for(const [name,value,sub] of [['📱 iPhone','iOS','iOS versions from Apple'],['🤖 Android','Android','LineageOS ROMs']]){
+    const b=btn(name,()=>{os=value;connect()},'pick');b.append(el('small',sub));g.append(b);
+  }
+}
+async function connect(){
+  const mine=++run,s=stage(2),plug=el('div','','plug'),msg=el('p','Waiting for your phone…');
+  plug.append(el('span','📱'),el('span','','cable'),el('span','💻'));
+  s.append(el('h2',`Plug your ${os==='iOS'?'iPhone':'Android phone'} into this PC`),plug,
+    el('p',os==='iOS'?'Use a USB or USB-C data cable. Unlock the iPhone and tap Trust.':'Use a data cable. Turn on USB debugging (Settings, About phone, tap Build number 7 times, then Developer options) and tap Allow.','dim'),
+    el('p','Only the make, model and OS version are read.','dim'),msg,btn('Back',home),' ',btn('Skip (testing only)',()=>versions(os==='iOS'
+      ?{os,maker:'Apple',model:'iPhone17,3',version:'(test)',test:true}
+      :{os,maker:'Google',model:'Pixel 7',codename:'panther',version:'(test)',test:true})));
+  while(mine===run){
+    try{
+      const d=await api('detect');if(mine!==run)return;
+      const found=d.devices.filter(x=>x.os===os);
+      if(found.length===1)return versions(found[0]);
+      msg.textContent=found.length?'Connect only one phone at a time.':'Still looking… '+d.notes.filter(n=>n.startsWith(os==='iOS'?'iPhone':'Android')).join(' ');
+    }catch(e){msg.textContent=e.message}
+    await wait(3000);
+  }
+}
+async function versions(d){
+  dev=d;const mine=++run;listRun=mine;const s=stage(3),head=el('div','','card ok');
+  head.append(el('strong',d.test?`TEST MODE, no phone connected: ${d.model}`:`Connected: ${d.maker} ${d.model}`),el('div',`Now running ${d.os} ${d.version}`));
+  const back=el('label'),tick=el('input');tick.type='checkbox';back.append(tick,' I have backed up my phone and know installing can erase it.');
+  const list=el('div','Finding versions for your phone…');s.append(head,back,list,btn('Start over',home));
+  const buttons=[];tick.onchange=()=>buttons.forEach(b=>b.disabled=!tick.checked||b.dataset.done);
+  try{
+    const data=os==='iOS'?await api('firmware',{model:d.model}):await api('lineage',{device:d.codename});
+    if(mine!==run)return;
+    const items=os==='iOS'?data.items.filter(i=>i.signed):data.items;
+    list.textContent=items.length?`${items.length} downloadable, checked ${data.checked}`:'No downloadable version was found for this phone.';
+    for(const i of items){
+      const c=el('div','','card '+(os==='iOS'?'ok':'warn')),bar=el('div','','bar'),fill=el('i'),status=el('div','','dim');bar.append(fill);
+      c.append(el('strong',os==='iOS'?`iOS ${i.version} (${i.buildid})`:`LineageOS ${i.version}, ${i.date}`),
+        el('div',`${(i.filesize/1e9).toFixed(2)} GB. ${os==='iOS'?'Signed by Apple.':'Community ROM. Needs an unlocked bootloader.'}`,'dim'));
+      const b=btn('Download and verify',async()=>{
+        b.dataset.done=1;b.disabled=true;busy++;
+        const id=os==='iOS'?i.buildid:i.filename;
+        try{
+          let j=os==='iOS'?await api('download',{model:d.model,build:id}):await api('lineage_download',{device:d.codename,file:id});
+          while(j.state==='Downloading'||j.state==='Verifying'){fill.style.width=j.percent+'%';status.textContent=`${j.state} ${j.percent}%`;await wait(1200);j=await api('job',{build:id})}
+          if(j.state!=='Verified')throw Error(j.error);
+          fill.style.width='100%';status.textContent='✓ Verified. Saved to '+j.path;
+          c.append(btn('Show install guide',()=>guide(j.path)));
+        }catch(e){status.textContent=e.message;delete b.dataset.done;b.disabled=!tick.checked}
+        finally{busy--}
+      });
+      b.disabled=true;buttons.push(b);c.append(el('br'),b,bar,status);if(d.test)c.append(btn('Preview guide (testing)',()=>guide('(test, no file)')));list.append(c);
+    }
+  }catch(e){list.textContent='Could not get versions for this phone. It may not be supported. '+e.message}
+}
+function guide(path){
+  run++;const s=stage(4);
+  const steps=os==='iOS'?[
+    'Back up the iPhone in Apple Devices or iCloud. Know your Apple Account email and password.',
+    'Charge to at least 50% and keep the USB cable connected.',
+    'Turn off Find My on the iPhone if Apple Devices asks you to.',
+    'Open Apple Devices and select your iPhone.',
+    'Hold Shift and click Update (keeps data) or Restore (erases), then pick: '+path,
+    'Do not unplug until the iPhone restarts to the Hello or Lock Screen.'
+  ]:[
+    'Back up everything. Unlocking the bootloader erases the phone.',
+    'Charge to at least 50%.',
+    'In Developer options, turn on OEM unlocking. If it is greyed out, stop: the phone may be carrier locked.',
+    'Open the official guide below for your exact codename. Check the required firmware version and download every extra file it lists.',
+    'Follow it in order. Your verified ROM is here: '+path,
+    'Do not relock the bootloader while LineageOS is installed. It can brick the phone.'
+  ];
+  s.append(el('h2',`Install safely on your ${dev.model}`));
+  let done=0;const bar=el('div','','bar'),fill=el('i');bar.append(fill);s.append(bar);
+  steps.forEach((t,n)=>{const c=el('label','','card'),box=el('input');box.type='checkbox';c.style.animationDelay=n*.08+'s';
+    box.onchange=()=>{done+=box.checked?1:-1;fill.style.width=done/steps.length*100+'%'};c.append(box,` ${n+1}. ${t}`);s.append(c)});
+  const help=el('p');
+  help.append(os==='iOS'?link('Apple’s recovery mode help','https://support.apple.com/118106'):link(`Official install guide for ${dev.codename}`,`https://wiki.lineageos.org/devices/${encodeURIComponent(dev.codename)}/install/`));
+  s.append(help,btn('Back to versions',()=>versions(dev)),' ',btn('Start over',home));
+}
+home();
+setInterval(async()=>{
+  try{const u=await api('updates');if(seen!==null&&u.n!==seen)pending=true;seen=u.n;
+    if(site===null)site=u.site;else if(u.site!==site&&!busy)return location.reload()}catch(e){return}
+  if(pending&&!busy){pending=false;if(dev&&run===listRun)versions(dev)}
+},3000);
+</script></body></html>
