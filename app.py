@@ -20,7 +20,35 @@ def fingerprint(name):
 STARTED = {n: fingerprint(n) for n in ("index.html", "app.py")}
 updates["site"] = STARTED["index.html"]
 
+REPO = "https://raw.githubusercontent.com/amirizadiiran-eng/os-switcher/main/"
+
+def pull_from_github():
+    print("Checking GitHub for a newer OS Switcher...")
+    try:
+        new = {}
+        for name in ("index.html", "app.py"):
+            req = urllib.request.Request(REPO + name, headers={"User-Agent": "OSSwitcher"})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                data = r.read()
+            if data.replace(b"\r\n", b"\n") != (HERE / name).read_bytes().replace(b"\r\n", b"\n"):
+                new[name] = data
+        if not new:
+            return print("Your files match GitHub.")
+        if "app.py" in new:
+            compile(new["app.py"], "app.py", "exec")
+        print("GitHub has different files:", ", ".join(new))
+        print("Install them? Type y and press Enter.")
+        if sys.stdin.readline().strip().lower() != "y":
+            return print("Nothing changed.")
+        for name, data in new.items():
+            (HERE / (name + ".bak")).write_bytes((HERE / name).read_bytes())
+            (HERE / name).write_bytes(data)
+        print("Installed. The old files were saved as .bak")
+    except Exception as e:
+        print("Could not update from GitHub:", e)
+
 def check_updates():
+    pull_from_github()
     print("Checking website files...")
     if fingerprint("app.py") != STARTED["app.py"]:
         print("app.py changed: close this window and run start.bat again.")
@@ -48,7 +76,7 @@ def check_updates():
     print("Done. The open page will refresh its list.")
 
 def console():
-    for line in sys.stdin:
+    for line in iter(sys.stdin.readline, ""):
         if line.strip().lower() == "update":
             try:
                 check_updates()
